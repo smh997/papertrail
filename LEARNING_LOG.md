@@ -5,3 +5,15 @@
 ## Day 2 — 2026-10-16
 - Closed Week 1: concept check (context budget = hard 400, tokens ~4 chars, temp low for grounded) + solo gate.
 - Rewrote chat() from memory — structure correct; fixed: anthropic (lowercase), AsyncAnthropic spelling, messages.create (plural).
+## Day 3 — 2026-10-19
+Week 2 RAG working end-to-end (432 chunks across 3 SOTA papers)
+Ingestion:
+- Hit Cohere trial limit: 100k tokens/MINUTE. Key insight: it's a *rate*, not a size cap — smaller batches don't help, you throttle over time. Fixed with retry+backoff.
+- upsert (not add) makes re-runs idempotent.
+
+Retrieval:
+- cosine, search_query, top-k with scores — discriminates cleanly (~0.42 on-topic vs ~0.82 off-corpus).
+
+Generation:
+- Grounded + cited answers; refuses off-corpus (bread test passed) → real RAG, not a chatbot with search.
+- Gotcha: Anthropic response.content is a list of typed blocks (thinking/text) — must filter to text blocks, not content[0].
