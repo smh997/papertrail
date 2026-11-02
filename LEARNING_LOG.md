@@ -17,3 +17,7 @@ Retrieval:
 Generation:
 - Grounded + cited answers; refuses off-corpus (bread test passed) → real RAG, not a chatbot with search.
 - Gotcha: Anthropic response.content is a list of typed blocks (thinking/text) — must filter to text blocks, not content[0].
+## Day 4 — Week 3: first acting agent (tool-use loop)
+- Built the Anthropic tool-use loop by hand (tools=, stop_reason fork, tool_use_id, feed tool_result back, iteration cap).
+- First tool: search_arxiv (live arXiv API). Agent reformulated into 2 queries and filtered results on its own.
+- Lesson: the MODEL decides whether to call a tool — "what is RAG?" it answered from memory; "find recent papers" it searched. Agent vs workflow, live.

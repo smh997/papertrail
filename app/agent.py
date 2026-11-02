@@ -1,0 +1,72 @@
+import arxiv
+from anthropic import AsyncAnthropic
+from app.config import settings
+import asyncio
+
+client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+_arxiv_client = arxiv.Client()
+
+TOOLS = [
+    {
+        "name": "search_arxiv",
+        "description": "Search arXiv for papers matching a query; returns titles, arXiv ids, and summaries.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "The search query."},
+                "max_results": {"type": "integer", "description": "Maximum number of results to return."}
+            },
+            "required": ["query"]
+        },
+    }
+]
+
+def search_arxiv(query: str, max_results: int = 5):
+    search = arxiv.Search(query=query, max_results=max_results)
+    results = []
+    for result in _arxiv_client.results(search):
+        results.append({
+            "title": result.title,
+            "arxiv_id": result.entry_id.split("/")[-1],
+            "summary": result.summary[:300] + "..." if len(result.summary) > 300 else result.summary
+        })
+    return "".join(f"**{result['title']}** ({result['arxiv_id']})\n{result['summary']}\n\n" for result in results)
+
+def run_tool(tool_name, input_data):
+    if tool_name == "search_arxiv":
+        query = input_data.get("query")
+        max_results = input_data.get("max_results", 5)
+        return search_arxiv(query, max_results)
+
+async def agent(question):
+    system_prompt = "You are a research assistant. Use the provided tools to answer the question. If the answer is not found, say you don't have that information."
+    messages = [
+        {"role": "user", "content": f"Question: {question}"}
+    ]
+    for _ in range(10):
+        response = await client.messages.create(
+            model=settings.model,
+            max_tokens=1024,
+            system=system_prompt,
+            messages=messages,
+            tools=TOOLS
+        )
+        messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason != "tool_use":
+            return "".join(block.text for block in response.content if block.type == "text")
+        
+        result = []
+        for block in response.content:
+            if block.type == "tool_use":
+                print(f"  [tool] {block.name}({block.input})")
+                tool_name = block.name
+                input_data = block.input
+                tool_output = run_tool(tool_name, input_data)
+                result.append({"type": "tool_result", "tool_use_id": block.id, "content": tool_output})
+        messages.append({"role": "user", "content": result})
+    raise RuntimeError("Agent did not finish after 10 iterations.")
+
+
+if __name__ == "__main__":
+    question = "Find recent arXiv papers on agent memory and list them with their arXiv ids."
+    print(asyncio.run(agent(question)))
