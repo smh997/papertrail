@@ -2,6 +2,8 @@ import arxiv
 from anthropic import AsyncAnthropic
 from app.config import settings
 import asyncio
+from app.utils import download_pdf
+from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 _arxiv_client = arxiv.Client()
@@ -18,8 +20,29 @@ TOOLS = [
             },
             "required": ["query"]
         },
+    },
+    {
+        "name": "ingest_paper",
+        "description": "Download an arXiv paper by id and add it to the knowledge base for later search/answering.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "arxiv_id": {"type": "string", "description": "The arXiv id of the paper to ingest."}
+            },
+            "required": ["arxiv_id"]
+        }
     }
 ]
+
+def ingest_paper(arxiv_id: str) -> str:
+    paper = next(_arxiv_client.results(arxiv.Search(id_list=[arxiv_id])))
+    path = download_pdf(paper.pdf_url, arxiv_id)
+    text = extract_text(path)
+    chunks = chunk_text(text)
+    embeddings = embed_documents(chunks)
+    store_paper(arxiv_id, embeddings, chunks)
+    return f"Ingested {arxiv_id}: {len(chunks)} chunks stored."
+
 
 def search_arxiv(query: str, max_results: int = 5):
     search = arxiv.Search(query=query, max_results=max_results)
@@ -37,6 +60,9 @@ def run_tool(tool_name, input_data):
         query = input_data.get("query")
         max_results = input_data.get("max_results", 5)
         return search_arxiv(query, max_results)
+    elif tool_name == "ingest_paper":
+        arxiv_id = input_data.get("arxiv_id")
+        return ingest_paper(arxiv_id)
 
 async def agent(question):
     system_prompt = "You are a research assistant. Use the provided tools to answer the question. If the answer is not found, say you don't have that information."
@@ -68,5 +94,5 @@ async def agent(question):
 
 
 if __name__ == "__main__":
-    question = "Find recent arXiv papers on agent memory and list them with their arXiv ids."
+    question = "Find a recent paper on episodic memory for LLM agents and ingest the most relevant one."
     print(asyncio.run(agent(question)))

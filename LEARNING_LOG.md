@@ -21,3 +21,7 @@ Generation:
 - Built the Anthropic tool-use loop by hand (tools=, stop_reason fork, tool_use_id, feed tool_result back, iteration cap).
 - First tool: search_arxiv (live arXiv API). Agent reformulated into 2 queries and filtered results on its own.
 - Lesson: the MODEL decides whether to call a tool — "what is RAG?" it answered from memory; "find recent papers" it searched. Agent vs workflow, live.
+## Day 5 — Week 3: agentic RAG (tool composition)
+- Added ingest_paper tool (download arXiv PDF → reuse ingest.py pipeline). Refactored to import extract/chunk/embed/store — one source of truth.
+- Agent now COMPOSES tools autonomously: search_arxiv → pick best id → ingest_paper, unprompted.
+- Gotchas: installed arxiv lib has no download method (used urllib + pdf_url); Windows Python SSL CERTIFICATE_VERIFY_FAILED → fixed with certifi CA bundle, NOT by disabling verification.
