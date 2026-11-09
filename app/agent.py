@@ -4,11 +4,24 @@ from app.config import settings
 import asyncio
 from app.utils import download_pdf
 from app.ingest import extract_text, chunk_text, embed_documents, store_paper
+from app.retrieve import retrieve
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 _arxiv_client = arxiv.Client()
 
 TOOLS = [
+    {
+        "name": "search_papers",
+        "description": "Search the ingested knowledge base of papers for passages relevant to a query. Use this to ANSWER questions about papers already ingested. Returns labeled source chunks.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "The search query."},
+                "k": {"type": "integer", "description": "Number of top results to return."}
+            },
+            "required": ["query"]
+        }
+    },
     {
         "name": "search_arxiv",
         "description": "Search arXiv for papers matching a query; returns titles, arXiv ids, and summaries.",
@@ -34,6 +47,12 @@ TOOLS = [
     }
 ]
 
+def search_papers(query: str, k: int = 5):
+    hits = retrieve(query, k)
+    if not hits:
+        return "No relevant chunks found in the knowledge base."
+    return "\n\n".join([f"[{r['meta']['title']}#{r['meta']['chunk']}] {r['text']}" for r in hits])
+
 def ingest_paper(arxiv_id: str) -> str:
     paper = next(_arxiv_client.results(arxiv.Search(id_list=[arxiv_id])))
     path = download_pdf(paper.pdf_url, arxiv_id)
@@ -56,7 +75,11 @@ def search_arxiv(query: str, max_results: int = 5):
     return "".join(f"**{result['title']}** ({result['arxiv_id']})\n{result['summary']}\n\n" for result in results)
 
 def run_tool(tool_name, input_data):
-    if tool_name == "search_arxiv":
+    if tool_name == "search_papers":
+        query = input_data.get("query")
+        k = input_data.get("k", 5)
+        return search_papers(query, k)
+    elif tool_name == "search_arxiv":
         query = input_data.get("query")
         max_results = input_data.get("max_results", 5)
         return search_arxiv(query, max_results)
@@ -65,7 +88,14 @@ def run_tool(tool_name, input_data):
         return ingest_paper(arxiv_id)
 
 async def agent(question):
-    system_prompt = "You are a research assistant. Use the provided tools to answer the question. If the answer is not found, say you don't have that information."
+    system_prompt = (
+    "You are a research assistant with tools: search_arxiv (find papers), "
+    "ingest_paper (add a paper to the knowledge base), and search_papers "
+    "(retrieve passages from ingested papers). When answering questions about "
+    "paper content, use search_papers and answer ONLY from the returned chunks, "
+    "citing each claim with its [title#chunk] tag. If the chunks don't contain "
+    "the answer, say so."
+)
     messages = [
         {"role": "user", "content": f"Question: {question}"}
     ]
@@ -94,5 +124,5 @@ async def agent(question):
 
 
 if __name__ == "__main__":
-    question = "Find a recent paper on episodic memory for LLM agents and ingest the most relevant one."
+    question = "Find and ingest a recent paper on tool-use in agents, then tell me its main contribution."
     print(asyncio.run(agent(question)))

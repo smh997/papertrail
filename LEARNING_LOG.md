@@ -25,3 +25,7 @@ Generation:
 - Added ingest_paper tool (download arXiv PDF → reuse ingest.py pipeline). Refactored to import extract/chunk/embed/store — one source of truth.
 - Agent now COMPOSES tools autonomously: search_arxiv → pick best id → ingest_paper, unprompted.
 - Gotchas: installed arxiv lib has no download method (used urllib + pdf_url); Windows Python SSL CERTIFICATE_VERIFY_FAILED → fixed with certifi CA bundle, NOT by disabling verification.
+## Day 6 — Week 3 complete: full agentic-RAG loop
+- Added search_papers tool (wraps retrieve.py) → agent can ANSWER from the KB, not just add to it.
+- Full loop proven on one prompt: search_arxiv → ingest_paper → search_papers → cited answer, model-chained.
+- Grounding held inside the agent: it flagged when chunks didn't fully support a claim instead of over-claiming.
