@@ -1,15 +1,13 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-from app.config import settings
 from app.llm import chat
 from app.generate import answer
+from app.agent import agent
 
 app = FastAPI(title="PaperTrail")
 
 Sessions: dict[str, list[dict]] = {}
-
-SYSTEM_PROMPT = "You are a concise research assistant"
 
 class ChatRequest(BaseModel):
     session_id: str
@@ -19,11 +17,14 @@ class AskRequest(BaseModel):
     question: str
     k: int = 5
 
+class AgentRequest(BaseModel):
+    question: str
+
 
 @app.post("/chat")
 async def chat_endpoint(req: ChatRequest):
     if req.session_id not in Sessions:
-        Sessions[req.session_id] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        Sessions[req.session_id] = [{"role": "system", "content": "You are a concise research assistant"}]
     
     history = Sessions[req.session_id]
     history.append({"role": "user", "content": req.message})
@@ -38,3 +39,7 @@ async def chat_endpoint(req: ChatRequest):
 async def ask_endpoint(req: AskRequest):
     response = await answer(req.question, req.k)
     return response
+
+@app.post("/agent")
+async def agent_endpoint(req: AgentRequest):
+    return await agent(req.question)

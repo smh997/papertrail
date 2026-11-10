@@ -89,16 +89,17 @@ def run_tool(tool_name, input_data):
 
 async def agent(question):
     system_prompt = (
-    "You are a research assistant with tools: search_arxiv (find papers), "
-    "ingest_paper (add a paper to the knowledge base), and search_papers "
-    "(retrieve passages from ingested papers). When answering questions about "
-    "paper content, use search_papers and answer ONLY from the returned chunks, "
-    "citing each claim with its [title#chunk] tag. If the chunks don't contain "
-    "the answer, say so."
-)
+        "You are a research assistant with tools: search_arxiv (find papers), "
+        "ingest_paper (add a paper to the knowledge base), and search_papers "
+        "(retrieve passages from ingested papers). When answering questions about "
+        "paper content, use search_papers and answer ONLY from the returned chunks, "
+        "citing each claim with its [title#chunk] tag. If the chunks don't contain "
+        "the answer, say so."
+        )
     messages = [
         {"role": "user", "content": f"Question: {question}"}
     ]
+    steps = []
     for _ in range(10):
         response = await client.messages.create(
             model=settings.model,
@@ -109,15 +110,15 @@ async def agent(question):
         )
         messages.append({"role": "assistant", "content": response.content})
         if response.stop_reason != "tool_use":
-            return "".join(block.text for block in response.content if block.type == "text")
+            answer = "".join(block.text for block in response.content if block.type == "text")
+            return {"answer": answer, "steps": steps}
         
         result = []
         for block in response.content:
             if block.type == "tool_use":
-                print(f"  [tool] {block.name}({block.input})")
-                tool_name = block.name
-                input_data = block.input
-                tool_output = run_tool(tool_name, input_data)
+                # print(f"  [tool] {block.name}({block.input})")                                                                                                                                                                                                                                                                                            
+                steps.append({"tool": block.name, "input": block.input})                                                                        
+                tool_output = run_tool(block.name, block.input)
                 result.append({"type": "tool_result", "tool_use_id": block.id, "content": tool_output})
         messages.append({"role": "user", "content": result})
     raise RuntimeError("Agent did not finish after 10 iterations.")
@@ -125,4 +126,4 @@ async def agent(question):
 
 if __name__ == "__main__":
     question = "Find and ingest a recent paper on tool-use in agents, then tell me its main contribution."
-    print(asyncio.run(agent(question)))
+    print(asyncio.run(agent(question))["answer"])

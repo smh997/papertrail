@@ -29,3 +29,6 @@ Generation:
 - Added search_papers tool (wraps retrieve.py) → agent can ANSWER from the KB, not just add to it.
 - Full loop proven on one prompt: search_arxiv → ingest_paper → search_papers → cited answer, model-chained.
 - Grounding held inside the agent: it flagged when chunks didn't fully support a claim instead of over-claiming.
+## Day 7 — Week 3 closed: agent shipped as a service
+- /agent endpoint; agent() returns {answer, steps}. Tool-trace surfaced in the response (observability), not just stdout.
+- Two live endpoints now: /ask (one-shot RAG) and /agent (multi-tool agentic RAG).
