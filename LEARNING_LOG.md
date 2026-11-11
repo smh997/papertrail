@@ -32,3 +32,13 @@ Generation:
 ## Day 7 — Week 3 closed: agent shipped as a service
 - /agent endpoint; agent() returns {answer, steps}. Tool-trace surfaced in the response (observability), not just stdout.
 - Two live endpoints now: /ask (one-shot RAG) and /agent (multi-tool agentic RAG).
+## Day 8 — Short-term memory, done right
+- Statelessness → memory is text the orchestrator re-injects.
+- Built fit_to_budget: sliding window by ESTIMATED TOKENS, not turn count
+  (turn size varies 10→2000 tokens, so count is a bad proxy).
+- Gotcha: store full, send trimmed view.
+- Gotcha: reserve headroom for system + output, or you overflow on the response.
+- Real lesson: budget is a COST decision — Haiku's 100K input-pricing cliff
+  caps it far below the 1M window. Verified the spec instead of guessing.
+- Watched trimming live: history 2→4→6 while view stayed capped. view=1 =
+  model gets only the current turn = the lossy problem summarization fixes.
