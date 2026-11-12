@@ -42,3 +42,13 @@ Generation:
   caps it far below the 1M window. Verified the spec instead of guessing.
 - Watched trimming live: history 2→4→6 while view stayed capped. view=1 =
   model gets only the current turn = the lossy problem summarization fixes.
+  ## Day 9 — Summarization (short-term memory, compress not drop)
+- Hybrid: summary of old turns + recent turns verbatim.
+- Anti-drift: never re-summarize the summary — raw turns through the model
+  ONCE, then string-appended. Telephone game avoided.
+- Summarization = an extra LLM call, fired on a token threshold (cost).
+- Gotcha: keep-window must start with a user turn (Box-1 rule).
+- Proved it: "Gold" from turn 1 survived into the summary and was recalled
+  at turn 5 after the turn was drained. Step 1 would have forgotten it.
+- Saw token-budget (not turn-count) confirm itself: tiny filler turns didn't
+  trigger the drain for a while.

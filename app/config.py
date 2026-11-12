@@ -8,5 +8,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env")
 
     history_budget: int = 80_000
+    recent_budget: int = 4_000
 
 settings = Settings()
