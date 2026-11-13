@@ -5,8 +5,9 @@ from app.llm import chat
 from app.generate import answer
 from app.agent import agent
 from app.config import settings
-from app.history import fit_to_budget, split_recent, summarize
-from app.memory import extract_facts, recall, remember
+from app.history import split_recent, summarize
+from app.memory import  recall, store_facts
+from fastapi import BackgroundTasks
 
 app = FastAPI(title="PaperTrail")
 
@@ -28,7 +29,7 @@ class AgentRequest(BaseModel):
 
 
 @app.post("/chat")
-async def chat_endpoint(req: ChatRequest):
+async def chat_endpoint(req: ChatRequest, background_tasks: BackgroundTasks):
     state = Sessions.setdefault(req.session_id, {"summary": "", "recent": []})
     state["recent"].append({"role": "user", "content": req.message})
 
@@ -55,12 +56,7 @@ async def chat_endpoint(req: ChatRequest):
 
     state["recent"].append({"role": "assistant", "content": reply})
 
-    new_facts = await extract_facts(exchange=[
-        {"role": "user", "content": req.message},
-        {"role": "assistant", "content": reply}
-    ])
-
-    remember(user_id=req.user_id, facts=new_facts)
+    background_tasks.add_task(store_facts, user_id=req.user_id, user_msg=req.message, reply=reply)
 
     return {"reply": reply}
 

@@ -61,3 +61,4 @@ Generation:
 - Proved cross-session: session B (empty short-term) recalled a fact from
   session A. Short-term memory structurally cannot do this.
 - WEEK 5 COMPLETE: window → summarization → long-term store. Full memory box.
+- Polished: async fact writes (BackgroundTasks, eventual consistency) + dedup on store (cosine threshold) — skips repeated facts.
