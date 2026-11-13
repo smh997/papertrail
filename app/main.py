@@ -6,6 +6,7 @@ from app.generate import answer
 from app.agent import agent
 from app.config import settings
 from app.history import fit_to_budget, split_recent, summarize
+from app.memory import extract_facts, recall, remember
 
 app = FastAPI(title="PaperTrail")
 
@@ -15,6 +16,7 @@ SYSTEM_PROMPT = "You are a concise research assistant"
 
 class ChatRequest(BaseModel):
     session_id: str
+    user_id: str
     message: str
 
 class AskRequest(BaseModel):
@@ -32,16 +34,18 @@ async def chat_endpoint(req: ChatRequest):
 
     old, keep = split_recent(state["recent"], settings.recent_budget)
 
-    # print(f"recent={len(state['recent'])} | summary={state['summary'][:80]!r}")
-
     while keep and keep[0]["role"] == "assistant":
         old.append(keep.pop(0))
 
     if old:
         state["summary"] = await summarize(state["summary"], old)
         state["recent"] = keep
+
+    facts = recall(user_id=req.user_id, query=req.message, k=3)
     
     system = SYSTEM_PROMPT
+    if facts:
+        system += f"\n\nKnown facts about the user:\n" + "\n".join(f"- {f}" for f in facts)
     if state["summary"]:
         system += f"\n\nSummary of previous conversation:\n{state['summary']}"
 
@@ -50,6 +54,13 @@ async def chat_endpoint(req: ChatRequest):
     reply = await chat(messages)
 
     state["recent"].append({"role": "assistant", "content": reply})
+
+    new_facts = await extract_facts(exchange=[
+        {"role": "user", "content": req.message},
+        {"role": "assistant", "content": reply}
+    ])
+
+    remember(user_id=req.user_id, facts=new_facts)
 
     return {"reply": reply}
 

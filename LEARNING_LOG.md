@@ -52,3 +52,12 @@ Generation:
   at turn 5 after the turn was drained. Step 1 would have forgotten it.
 - Saw token-budget (not turn-count) confirm itself: tiny filler turns didn't
   trigger the drain for a while.
+  ## Day 10 — Long-term memory = RAG over a per-user fact store
+- remember = extract(LLM) → embed(search_document) → upsert w/ user_id metadata.
+- recall  = embed query(search_query) → query w/ where={"user_id"} → top-k.
+- Reused Week-2 machinery wholesale; only new thing is the user_id scope.
+- Isolation is enforced IN the DB (where-filter), not app-side checks — and
+  is only as safe as the user_id, which must come from auth, never user input.
+- Proved cross-session: session B (empty short-term) recalled a fact from
+  session A. Short-term memory structurally cannot do this.
+- WEEK 5 COMPLETE: window → summarization → long-term store. Full memory box.

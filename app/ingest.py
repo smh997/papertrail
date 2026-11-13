@@ -48,7 +48,8 @@ def embed_documents(chunks: list[str]) -> list[list[float]]:
     return output
 
 
-chroma_client = chromadb.PersistentClient(path="./chroma_db")
+_CHROMA = Path(__file__).resolve().parent.parent / "chroma_db"
+chroma_client = chromadb.PersistentClient(path=str(_CHROMA))
 collection = chroma_client.get_or_create_collection(
     name="papers",
     metadata={"hnsw:space": "cosine"}
