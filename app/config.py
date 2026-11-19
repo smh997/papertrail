@@ -10,4 +10,6 @@ class Settings(BaseSettings):
     history_budget: int = 80_000
     recent_budget: int = 4_000
 
+    api_keys: dict[str, str] = {}
+
 settings = Settings()
