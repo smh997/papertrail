@@ -62,3 +62,57 @@ Generation:
   session A. Short-term memory structurally cannot do this.
 - WEEK 5 COMPLETE: window → summarization → long-term store. Full memory box.
 - Polished: async fact writes (BackgroundTasks, eventual consistency) + dedup on store (cosine threshold) — skips repeated facts.
+## Day 11 — 2026-11-16 — Week 6 L1: guardrails threat model
+- Root cause of prompt injection: system prompt, user msg and PDF text are ONE token
+  stream. The model can't tell instructions from data, so a prompt can't be the boundary.
+- Direct (user types it) vs indirect (hidden in data the system reads). PaperTrail's real
+  risk is indirect: anyone can upload a paper to arXiv.
+- Lethal trifecta (Willison): private data + untrusted content + a way to send data out.
+  PaperTrail had all 3: recall() facts + PDF chunks + download_pdf(url the model picks).
+- "Catches 95% of attacks" is a failing grade: attackers retry. Probabilistic guards are
+  one layer; deterministic code is the floor.
+- Defense order: architecture > code rules (auth, allowlists, schemas) > guessing layers
+  (spotlighting, classifiers).
+## Day 12 — 2026-11-17 — Week 6 L2: identity, not trust
+- Hole: user_id came from the request body. Anyone could send "alice" and read her facts.
+  The Chroma where-filter was correct, but a filter is only as safe as its input.
+- Fix: API key in X-API-Key header → server maps key → user_id (FastAPI Depends +
+  APIKeyHeader(auto_error=False), raise 401 ourselves). Client never sends user_id.
+- secrets.compare_digest on .encode()'d bytes: constant-time compare, no crash on odd chars.
+- Second hole, same bug: Sessions keyed by client-chosen session_id. Fix: key by
+  (user_id, session_id). AuthN = who you are; AuthZ = what you can touch. Need both.
+- Tested with a deterministic print, not model replies: Bob + Alice's session_id → empty session.
+- Side finding: extract_facts skipped "secret word" by luck, not by rule. Dedup missed a
+  rephrased duplicate (inconsistent fact format) → fix in L4.
+## Day 13 — 2026-11-19 — Week 6 L3: locking download_pdf
+- URL allowlist on PARSED parts (urlsplit): scheme https, hostname in an exact set, no
+  port, no username. Plain-text "arxiv in url" lets arxiv.org.evil.com,
+  evil.com/arxiv.org and arxiv.org@evil.com through.
+- The allowlist protects the destination, not the content: secrets in ?query sent to
+  arXiv are harmless because arXiv isn't the attacker.
+- Redirects: urllib follows them silently → custom HTTPRedirectHandler re-checks every hop.
+- Size cap: read(MAX+1), check length, only then open the file. Timeout=30.
+- Path traversal: arxiv_id is model-chosen → "..\..\x" escapes papers/. Regex allowlist
+  after replace("/").
+- Raise low, catch high: download_pdf only raises; the caller decides what to do.
+## Day 14 — 2026-11-20 — Week 6 L3: tool-call guardrails
+- No try/except in the loop meant one bad tool call crashed /agent with a 500.
+  Now: catch → log → tool_result with is_error: True and a short message (no traceback).
+- Model-chosen numbers need limits: max_results=5000 = token bomb (OWASP LLM10).
+- Gotcha I kept hitting: inverted conditions. Read each guard out loud: "if query IS a
+  string → error" sounds wrong.
+- Gotcha: try/except can HIDE bugs. An unbound-variable error became "Error: …" to the
+  model and the agent quietly couldn't search. The log line is the only witness.
+- next(iter) on empty → StopIteration with an EMPTY message. Use next(iter, None) +
+  a clear ValueError.
+## Day 15 — 2026-11-21 — Week 6 L3: tool registry refactor
+- Rules lived in 2 places (TOOLS schema vs ifs in run_tool) → drift. Now each tool =
+  Pydantic Args model + plain fn + description in a REGISTRY. TOOLS is generated with
+  model_json_schema(). run_tool is 5 lines and never changes.
+- strict=True: no silent "5"→5 or True→1. The model's mistakes get reported, not fixed.
+- Pydantic gotchas: ge/le are for numbers (strings use min_length/max_length);
+  model_dump() needs the (); in [a-z.-/] a dash in the middle is a RANGE (put - last).
+- Baseline tests before refactoring → same OK/ERROR pattern after. Tests make refactors safe.
+- Real agent run proved Claude accepts the generated schemas.
+- Found: same paper cited as 2607.04686 and 2607.04686v1 → duplicates in KB. Logged for Week 7.
+- Agent ingested a paper WITHOUT asking → that's next (human-in-the-loop).

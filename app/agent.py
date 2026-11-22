@@ -1,3 +1,4 @@
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import arxiv
 from anthropic import AsyncAnthropic
 from app.config import settings
@@ -9,43 +10,19 @@ from app.retrieve import retrieve
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 _arxiv_client = arxiv.Client()
 
-TOOLS = [
-    {
-        "name": "search_papers",
-        "description": "Search the ingested knowledge base of papers for passages relevant to a query. Use this to ANSWER questions about papers already ingested. Returns labeled source chunks.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "The search query."},
-                "k": {"type": "integer", "description": "Number of top results to return."}
-            },
-            "required": ["query"]
-        }
-    },
-    {
-        "name": "search_arxiv",
-        "description": "Search arXiv for papers matching a query; returns titles, arXiv ids, and summaries.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "The search query."},
-                "max_results": {"type": "integer", "description": "Maximum number of results to return."}
-            },
-            "required": ["query"]
-        },
-    },
-    {
-        "name": "ingest_paper",
-        "description": "Download an arXiv paper by id and add it to the knowledge base for later search/answering.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "arxiv_id": {"type": "string", "description": "The arXiv id of the paper to ingest."}
-            },
-            "required": ["arxiv_id"]
-        }
-    }
-]
+class SearchPapersArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=500, description="The search query.")
+    k: int = Field(ge=1, le=20, default=5, description="Number of top results to return.")
+
+class SearchArxivArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=500, description="The search query.")
+    max_results: int = Field(ge=1, le=10, default=5, description="Maximum number of results to return.")
+
+class IngestPaperArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arxiv_id: str = Field(max_length=40, pattern=r"^[A-Za-z0-9./-]+$", description="The arXiv id of the paper to ingest.")
 
 def search_papers(query: str, k: int = 5):
     hits = retrieve(query, k)
@@ -54,7 +31,9 @@ def search_papers(query: str, k: int = 5):
     return "\n\n".join([f"[{r['meta']['title']}#{r['meta']['chunk']}] {r['text']}" for r in hits])
 
 def ingest_paper(arxiv_id: str) -> str:
-    paper = next(_arxiv_client.results(arxiv.Search(id_list=[arxiv_id])))
+    paper = next(_arxiv_client.results(arxiv.Search(id_list=[arxiv_id])), None)
+    if paper is None:
+        raise ValueError(f"arXiv id not found: {arxiv_id}")
     path = download_pdf(paper.pdf_url, arxiv_id)
     text = extract_text(path)
     chunks = chunk_text(text)
@@ -74,18 +53,22 @@ def search_arxiv(query: str, max_results: int = 5):
         })
     return "".join(f"**{result['title']}** ({result['arxiv_id']})\n{result['summary']}\n\n" for result in results)
 
+REGISTRY = {
+    "search_papers": (SearchPapersArgs, search_papers, "Search the ingested knowledge base of papers for passages relevant to a query. Use this to ANSWER questions about papers already ingested. Returns labeled source chunks."),
+    "search_arxiv": (SearchArxivArgs, search_arxiv, "Search arXiv for papers matching a query; returns titles, arXiv ids, and summaries."),
+    "ingest_paper": (IngestPaperArgs, ingest_paper, "Download an arXiv paper by id and add it to the knowledge base for later search/answering.")
+}
+
+TOOLS = [
+    {"name": name, "description": desc, "input_schema": Args.model_json_schema()} for name, (Args, fn, desc) in REGISTRY.items()
+]
+
 def run_tool(tool_name, input_data):
-    if tool_name == "search_papers":
-        query = input_data.get("query")
-        k = input_data.get("k", 5)
-        return search_papers(query, k)
-    elif tool_name == "search_arxiv":
-        query = input_data.get("query")
-        max_results = input_data.get("max_results", 5)
-        return search_arxiv(query, max_results)
-    elif tool_name == "ingest_paper":
-        arxiv_id = input_data.get("arxiv_id")
-        return ingest_paper(arxiv_id)
+    if tool_name not in REGISTRY:
+        raise ValueError("Requested tool does not exist!")
+    Args, fn, _ = REGISTRY[tool_name]
+    args = Args.model_validate(input_data, strict=True)
+    return fn(**args.model_dump())
 
 async def agent(question):
     system_prompt = (
@@ -117,11 +100,15 @@ async def agent(question):
         for block in response.content:
             if block.type == "tool_use":
                 # print(f"  [tool] {block.name}({block.input})")                                                                                                                                                                                                                                                                                            
-                steps.append({"tool": block.name, "input": block.input})                                                                        
-                tool_output = run_tool(block.name, block.input)
-                result.append({"type": "tool_result", "tool_use_id": block.id, "content": tool_output})
+                steps.append({"tool": block.name, "input": block.input})     
+                try:                                                                   
+                    tool_output = run_tool(block.name, block.input)
+                    result.append({"type": "tool_result", "tool_use_id": block.id, "content": tool_output})
+                except Exception as e:
+                    print(block.name, e)
+                    result.append({"type": "tool_result", "tool_use_id": block.id, "content": f"Error: {e}", "is_error": True})
         messages.append({"role": "user", "content": result})
-    raise RuntimeError("Agent did not finish after 10 iterations.")
+    return {"answer": "Agent did not finish after 10 iterations.", "steps": steps}
 
 
 if __name__ == "__main__":
