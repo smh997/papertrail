@@ -1,15 +1,16 @@
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 from app.llm import chat
 from app.generate import answer
-from app.agent import agent
+from app.agent import agent, run_approved
 from app.config import settings
 from app.history import split_recent, summarize
 from app.memory import  recall, store_facts
 from fastapi import BackgroundTasks
 from app.auth import get_user_id
 from typing import Annotated
+from app.actions import pop_pending
 
 app = FastAPI(title="PaperTrail")
 
@@ -68,4 +69,16 @@ async def ask_endpoint(req: AskRequest, user_id: Annotated[str, Depends(get_user
 
 @app.post("/agent")
 async def agent_endpoint(req: AgentRequest, user_id: Annotated[str, Depends(get_user_id)]):
-    return await agent(req.question)
+    return await agent(req.question, user_id)
+
+@app.post("/actions/{action_id}/confirm")
+async def confirm_action(action_id: str, user_id: Annotated[str, Depends(get_user_id)]):
+    try:
+        tool_name, args = pop_pending(user_id, action_id)
+    except KeyError:
+        raise HTTPException(404, "Action not found!")
+    try:
+        result = run_approved(tool_name, args)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"action_id": action_id, "tool_name": tool_name, "result": result}

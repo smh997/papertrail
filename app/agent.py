@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 import arxiv
 from anthropic import AsyncAnthropic
 from app.config import settings
@@ -6,6 +6,7 @@ import asyncio
 from app.utils import download_pdf
 from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 from app.retrieve import retrieve
+from app.actions import add_pending
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 _arxiv_client = arxiv.Client()
@@ -54,23 +55,32 @@ def search_arxiv(query: str, max_results: int = 5):
     return "".join(f"**{result['title']}** ({result['arxiv_id']})\n{result['summary']}\n\n" for result in results)
 
 REGISTRY = {
-    "search_papers": (SearchPapersArgs, search_papers, "Search the ingested knowledge base of papers for passages relevant to a query. Use this to ANSWER questions about papers already ingested. Returns labeled source chunks."),
-    "search_arxiv": (SearchArxivArgs, search_arxiv, "Search arXiv for papers matching a query; returns titles, arXiv ids, and summaries."),
-    "ingest_paper": (IngestPaperArgs, ingest_paper, "Download an arXiv paper by id and add it to the knowledge base for later search/answering.")
+    "search_papers": (SearchPapersArgs, search_papers, "Search the ingested knowledge base of papers for passages relevant to a query. Use this to ANSWER questions about papers already ingested. Returns labeled source chunks.", False),
+    "search_arxiv": (SearchArxivArgs, search_arxiv, "Search arXiv for papers matching a query; returns titles, arXiv ids, and summaries.", False),
+    "ingest_paper": (IngestPaperArgs, ingest_paper, "Request that an arXiv paper be downloaded by id and added to the knowledge base for later search/answering. Requires user approval; does not ingest immediately.", True)
 }
 
 TOOLS = [
-    {"name": name, "description": desc, "input_schema": Args.model_json_schema()} for name, (Args, fn, desc) in REGISTRY.items()
+    {"name": name, "description": desc, "input_schema": Args.model_json_schema()} for name, (Args, fn, desc, needs_approval) in REGISTRY.items()
 ]
 
-def run_tool(tool_name, input_data):
+def run_tool(tool_name, input_data, user_id, pending):
     if tool_name not in REGISTRY:
         raise ValueError("Requested tool does not exist!")
-    Args, fn, _ = REGISTRY[tool_name]
-    args = Args.model_validate(input_data, strict=True)
-    return fn(**args.model_dump())
+    Args, fn, _, needs_approval = REGISTRY[tool_name]
+    val_args = Args.model_validate(input_data, strict=True)
+    clean_args = val_args.model_dump()
+    if needs_approval:
+        action_id = add_pending(user_id, tool_name, clean_args)
+        pending.append({"id": action_id, "tool_name": tool_name, "args": clean_args})
+        return f"Requested. Waiting for user approval (action {action_id}). Tell the user."
+    return fn(**clean_args)
 
-async def agent(question):
+def run_approved(tool_name, args):
+    _, fn, _, _ = REGISTRY[tool_name]
+    return fn(**args)
+
+async def agent(question, user_id):
     system_prompt = (
         "You are a research assistant with tools: search_arxiv (find papers), "
         "ingest_paper (add a paper to the knowledge base), and search_papers "
@@ -83,6 +93,7 @@ async def agent(question):
         {"role": "user", "content": f"Question: {question}"}
     ]
     steps = []
+    pending = []
     for _ in range(10):
         response = await client.messages.create(
             model=settings.model,
@@ -94,7 +105,7 @@ async def agent(question):
         messages.append({"role": "assistant", "content": response.content})
         if response.stop_reason != "tool_use":
             answer = "".join(block.text for block in response.content if block.type == "text")
-            return {"answer": answer, "steps": steps}
+            return {"answer": answer, "steps": steps, "pending_actions": pending}
         
         result = []
         for block in response.content:
@@ -102,15 +113,15 @@ async def agent(question):
                 # print(f"  [tool] {block.name}({block.input})")                                                                                                                                                                                                                                                                                            
                 steps.append({"tool": block.name, "input": block.input})     
                 try:                                                                   
-                    tool_output = run_tool(block.name, block.input)
+                    tool_output = run_tool(block.name, block.input, user_id, pending)
                     result.append({"type": "tool_result", "tool_use_id": block.id, "content": tool_output})
                 except Exception as e:
                     print(block.name, e)
                     result.append({"type": "tool_result", "tool_use_id": block.id, "content": f"Error: {e}", "is_error": True})
         messages.append({"role": "user", "content": result})
-    return {"answer": "Agent did not finish after 10 iterations.", "steps": steps}
+    return {"answer": "Agent did not finish after 10 iterations.", "steps": steps, "pending_actions": pending}
 
 
 if __name__ == "__main__":
     question = "Find and ingest a recent paper on tool-use in agents, then tell me its main contribution."
-    print(asyncio.run(agent(question))["answer"])
+    print(asyncio.run(agent(question, "test"))["answer"])
