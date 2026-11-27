@@ -82,3 +82,11 @@ async def confirm_action(action_id: str, user_id: Annotated[str, Depends(get_use
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"action_id": action_id, "tool_name": tool_name, "result": result}
+
+@app.post("/actions/{action_id}/reject")
+async def reject_action(action_id: str, user_id: Annotated[str, Depends(get_user_id)]):
+    try:
+        pop_pending(user_id, action_id)
+    except KeyError:
+        raise HTTPException(404, "Action not found!")
+    return {"rejected": action_id}
