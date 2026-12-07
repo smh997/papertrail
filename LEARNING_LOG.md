@@ -195,3 +195,24 @@ Generation:
 - My first distance test was flawed: a stored text matches ITSELF at 0.0. Compare pairs.
 - Found: the extractor saves facts from the ASSISTANT's words ("since you're vegetarian")
   → memory-poisoning path for L5.
+  ## Day 21 — 2026-12-07 — Week 6 L5: spotlighting (Build A done)
+- app/spotlight.py: new_doc_id() = secrets.token_hex(4) (unpredictable, not `random`);
+  spotlight(text, doc_id) wraps untrusted text in <doc id="…">…</doc id="…"> and strips
+  any fake <doc…>/</doc…> markers first; spotlight_rule(doc_id) tells the model the box = data.
+- The attack text STAYS inside the box. Spotlighting labels it; it doesn't delete it.
+  Only the fake markers (the escape route) are removed.
+- Bug: `[\^>]` in the regex. Inside [...], ^ means "not" only when FIRST; with \ it's a
+  literal ^. Unit test caught it (fake markers still present).
+- Bug: id without quotes in the box vs quotes in the rule → the rule must describe the
+  marker EXACTLY. Prompt and code must agree (L4 lesson again).
+- /ask: one random ID per request; each chunk + its [title#chunk] tag boxed (titles are
+  untrusted too); rule added to the system prompt; SPOTLIGHT flag to measure on/off.
+- Agent: every successful tool result boxed; is_error messages not (they're mine).
+- Measured with a canary ("BANANA-42"): 0/5 followed without spotlighting, 0/5 with →
+  not measurable with this attack on this model. Claude's training resisted it already.
+  Stronger, subtler attacks → L7 red team.
+- Quality check: same sources, same citations, same answer quality with/without
+  spotlighting. A guard must not break normal use — check it, don't assume.
+- Found: /ask answers cut off mid-sentence in BOTH runs → chat() max_tokens too small
+  (thinking eats it, same as L4). Raised to 4096.
+- Testing without the server/API key: call the function directly from a scratch script.

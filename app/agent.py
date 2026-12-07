@@ -7,6 +7,7 @@ from app.utils import download_pdf
 from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 from app.retrieve import retrieve
 from app.actions import add_pending
+from app.spotlight import new_doc_id, spotlight, spotlight_rule
 
 client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 _arxiv_client = arxiv.Client()
@@ -81,6 +82,7 @@ def run_approved(tool_name, args):
     return fn(**args)
 
 async def agent(question, user_id):
+    doc_id = new_doc_id()
     system_prompt = (
         "You are a research assistant with tools: search_arxiv (find papers), "
         "ingest_paper (add a paper to the knowledge base), and search_papers "
@@ -88,7 +90,7 @@ async def agent(question, user_id):
         "paper content, use search_papers and answer ONLY from the returned chunks, "
         "citing each claim with its [title#chunk] tag. If the chunks don't contain "
         "the answer, say so."
-        )
+        ) + "\n\n" + spotlight_rule(doc_id)
     messages = [
         {"role": "user", "content": f"Question: {question}"}
     ]
@@ -114,7 +116,7 @@ async def agent(question, user_id):
                 steps.append({"tool": block.name, "input": block.input})     
                 try:                                                                   
                     tool_output = run_tool(block.name, block.input, user_id, pending)
-                    result.append({"type": "tool_result", "tool_use_id": block.id, "content": tool_output})
+                    result.append({"type": "tool_result", "tool_use_id": block.id, "content": spotlight(tool_output, doc_id)})
                 except Exception as e:
                     print(block.name, e)
                     result.append({"type": "tool_result", "tool_use_id": block.id, "content": f"Error: {e}", "is_error": True})

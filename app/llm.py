@@ -15,7 +15,7 @@ async def chat(messages: list[dict]) -> str:
 
     response = await client.messages.create(
         model=settings.model,
-        max_tokens=1024,
+        max_tokens=4096,
         system=system,
         messages=convo
     )
