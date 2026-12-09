@@ -90,15 +90,14 @@ def recall(user_id: str, query: str, k: int = 5) -> list[str]:
     )
     return res["documents"][0]
 
-async def extract_facts(user_msg: str, reply: str) -> list[str]:
-    """Pull durable, user-specific facts from one exchange. [] if none."""
-    convo = f"USER: {user_msg}, ASSISTANT: {reply}"
-    messages = [{"role": "user", "content": f"Conversation: \n{convo}\n\nExtract the lasting facts about the user."}]
+async def extract_facts(user_msg: str) -> list[str]:
+    """Pull durable, user-specific facts from the user's message. [] if none."""
+    messages = [{"role": "user", "content": f"User message: \n{user_msg}\n\nExtract the lasting facts about the user from this message."}]
     res = await ask_structured(FactList, messages, EXTRACT_SYSTEM)
     return res.facts if res else []
 
 async def store_facts(user_id: str, user_msg: str, reply: str):
-    new_facts = await extract_facts(user_msg, reply)
+    new_facts = await extract_facts(user_msg)
     reviewed_facts = []
     for fact in new_facts: 
         if is_secret(fact):
