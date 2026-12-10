@@ -1,8 +1,7 @@
 import asyncio
-from anthropic import AsyncAnthropic
 from app.config import settings
-
-client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+from app.budget import check_budget
+from app.client import client
 
 async def chat(messages: list[dict]) -> str:
     system = ""
@@ -12,7 +11,7 @@ async def chat(messages: list[dict]) -> str:
             system = m["content"]
         else:
             convo.append(m)
-
+    await check_budget(system, convo)
     response = await client.messages.create(
         model=settings.model,
         max_tokens=4096,

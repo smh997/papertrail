@@ -7,7 +7,9 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env")
 
-    history_budget: int = 80_000
+    max_input_tokens: int = 50_000
+
+    history_budget: int = 40_000
     recent_budget: int = 4_000
 
     api_keys: dict[str, str] = {}
