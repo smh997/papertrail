@@ -8,8 +8,9 @@ from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 from app.retrieve import retrieve
 from app.actions import add_pending
 from app.spotlight import new_doc_id, spotlight, spotlight_rule
+from app.client import client
+from app.budget import BudgetExceeded, check_budget
 
-client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 _arxiv_client = arxiv.Client()
 
 class SearchPapersArgs(BaseModel):
@@ -97,6 +98,11 @@ async def agent(question, user_id):
     steps = []
     pending = []
     for _ in range(10):
+        try:
+            await check_budget(system_prompt, messages, TOOLS)
+        except BudgetExceeded as e:
+            print(f"Token budget exceeded: {e.tokens} tokens.")
+            return {"answer": "I reached my context limit before finishing. Here's what I did so far.", "steps": steps, "pending_actions": pending}
         response = await client.messages.create(
             model=settings.model,
             max_tokens=1024,
