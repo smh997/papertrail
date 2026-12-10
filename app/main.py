@@ -1,5 +1,5 @@
 from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ConfigDict
 
 from app.llm import chat
 from app.generate import answer
@@ -20,15 +20,18 @@ Sessions: dict[tuple[str, str], dict] = {}
 SYSTEM_PROMPT = "You are a concise research assistant"
 
 class ChatRequest(BaseModel):
-    session_id: str
-    message: str
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(min_length=1, max_length=64, description="A unique identifier for the chat session.")
+    message: str = Field(min_length=1, max_length=4000, description="The message from the user to the system.")
 
 class AskRequest(BaseModel):
-    question: str
-    k: int = 5
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=2000, description="The question to ask the system.")
+    k: int = Field(ge=1, le=20, default=5, description="The number of chunks to retrieve from the knowledge base to answer the question (1-20).")
 
 class AgentRequest(BaseModel):
-    question: str
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=2000, description="The question to ask the system.")
 
 
 @app.post("/chat")
