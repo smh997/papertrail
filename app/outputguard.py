@@ -6,6 +6,11 @@ class CitationError(Exception):
         self.invalid_citations = invalid_citations
         super().__init__(f"Invalid citations found: {invalid_citations}")
 
+CITATION_FIX = (
+    "Some of your citations were not in the provided sources. "
+    "Rewrite the answer using only the [title#chunk] tags that appear in the sources, "
+    "or say the sources don't contain the answer."
+)
 OUTER = r"\[([^\[\]]*#\d+[^\[\]]*)\]"
 PIECE = r"\s*(.+?#\d+)\s*(?:[,;]\s*|$)"
 

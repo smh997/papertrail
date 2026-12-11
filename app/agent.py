@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import arxiv
 from app.config import settings
 import asyncio
-from app.outputguard import cite_key, fmt
+from app.outputguard import cite_key, fmt, CITATION_FIX, find_invalid_citations
 from app.utils import download_pdf
 from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 from app.retrieve import retrieve
@@ -108,6 +108,7 @@ async def agent(question, user_id):
     steps = []
     pending = []
     retrieved = set()
+    reasked = False
     for _ in range(10):
         try:
             await check_budget(system_prompt, messages, TOOLS)
@@ -124,6 +125,14 @@ async def agent(question, user_id):
         messages.append({"role": "assistant", "content": response.content})
         if response.stop_reason != "tool_use":
             answer = "".join(block.text for block in response.content if block.type == "text")
+            invalid = find_invalid_citations(answer, retrieved)
+            if invalid:
+                print(f"Warning: Invalid citations found: {invalid}")
+                if reasked:
+                    return {"answer": "I couldn't produce an answer with verifiable citations.", "steps": steps, "pending_actions": pending}
+                messages.append({"role": "user", "content": CITATION_FIX})
+                reasked = True
+                continue
             return {"answer": answer, "steps": steps, "pending_actions": pending}
         
         result = []

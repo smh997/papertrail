@@ -2,15 +2,10 @@ from app.config import settings
 from app.retrieve import retrieve
 from app.llm import chat
 from app.spotlight import new_doc_id, spotlight, spotlight_rule
-from app.outputguard import find_invalid_citations, CitationError, fmt, cite_key
+from app.outputguard import find_invalid_citations, CitationError, fmt, cite_key, CITATION_FIX
 
 SYSTEM_PROMPT = "Answer ONLY from the provided sources. Cite the source tag like [title#chunk] after each claim. If the sources don’t contain the answer, say you don’t have that information. Never use outside knowledge."
 SPOTLIGHT = True
-CITATION_FIX = (
-    "Some of your citations were not in the provided sources. "
-    "Rewrite the answer using only the [title#chunk] tags that appear in the sources, "
-    "or say the sources don't contain the answer."
-)
 
 async def answer(query: str, k: int = 5) -> dict:
     doc_id = new_doc_id()
