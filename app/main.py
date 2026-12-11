@@ -13,6 +13,7 @@ from typing import Annotated
 from app.actions import pop_pending
 from app.spotlight import spotlight_rule, new_doc_id, spotlight
 from app.budget import BudgetExceeded
+from app.outputguard import CitationError
 
 app = FastAPI(title="PaperTrail")
 
@@ -78,6 +79,9 @@ async def ask_endpoint(req: AskRequest, user_id: Annotated[str, Depends(get_user
         response = await answer(req.question, req.k)
     except BudgetExceeded as e:
         raise HTTPException(status_code=413, detail=str(e))
+    except CitationError as e:
+        print(f"Warning: Invalid citations found in answer: {e.invalid_citations}")
+        raise HTTPException(status_code=502, detail="Could not produce an answer with verifiable citations")
     return response
 
 @app.post("/agent")

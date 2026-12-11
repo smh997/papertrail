@@ -1,5 +1,11 @@
 import re
 
+class CitationError(Exception):
+    """Raised when an answer contains citations that are not in the retrieved set."""
+    def __init__(self, invalid_citations):
+        self.invalid_citations = invalid_citations
+        super().__init__(f"Invalid citations found: {invalid_citations}")
+
 OUTER = r"\[([^\[\]]*#\d+[^\[\]]*)\]"
 PIECE = r"\s*(.+?#\d+)\s*(?:[,;]\s*|$)"
 
