@@ -2,7 +2,7 @@ from app.config import settings
 from app.retrieve import retrieve
 from app.llm import chat
 from app.spotlight import new_doc_id, spotlight, spotlight_rule
-from app.outputguard import find_invalid_citations, CitationError
+from app.outputguard import find_invalid_citations, CitationError, fmt, cite_key
 
 SYSTEM_PROMPT = "Answer ONLY from the provided sources. Cite the source tag like [title#chunk] after each claim. If the sources don’t contain the answer, say you don’t have that information. Never use outside knowledge."
 SPOTLIGHT = True
@@ -12,13 +12,10 @@ CITATION_FIX = (
     "or say the sources don't contain the answer."
 )
 
-def fmt(r):
-    return f"[{r['meta']['title']}#{r['meta']['chunk']}] {r['text']}"
-
 async def answer(query: str, k: int = 5) -> dict:
     doc_id = new_doc_id()
     chunks = retrieve(query, k)
-    retrieved = {f"{r['meta']['title']}#{r['meta']['chunk']}" for r in chunks}
+    retrieved = {cite_key(r) for r in chunks}
     context = "\n".join([spotlight(fmt(r), doc_id) if SPOTLIGHT else fmt(r) for r in chunks])
     messages = [{"role": "system", "content": SYSTEM_PROMPT + ("\n\n" + spotlight_rule(doc_id) if SPOTLIGHT else "")}, {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {query}"}]
     response = await chat(messages)

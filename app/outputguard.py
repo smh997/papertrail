@@ -21,6 +21,11 @@ def find_invalid_citations(answer:str, retrieved: set[str]) -> list[str]:
                 invalid_citations.append(piece)
     return list(dict.fromkeys(invalid_citations))
 
+def fmt(r) -> str:
+    return f"[{cite_key(r)}] {r['text']}"
+
+def cite_key(r) -> str:
+    return f"{r['meta']['title']}#{r['meta']['chunk']}"
 
 if __name__ == "__main__":
     R = {"survey#28", "survey#31", "Attention, Please#3"}

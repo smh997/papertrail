@@ -230,3 +230,29 @@ Generation:
   told the user. No no-spotlight baseline → can't credit spotlighting alone.
 - Insight: that planted fact would PASS FactList and is_secret. B blocks poison from the
   assistant; only C covers instruction-like facts typed by the user. Defense in depth.
+  ## Day 23 — 2026-12-10 — Week 6 L6: door guard, token budget, /ask citation guard
+- Door guard: Pydantic Field limits + extra="forbid" on ChatRequest/AskRequest/AgentRequest.
+  FastAPI returns 422 BEFORE my endpoint runs → k=10000, empty/2001-char question, extra
+  field all rejected for $0. 6/6 predictions right.
+- Why a token budget too: the door only sees the user's message; the prompt also gets
+  chunks, facts, summary, history and tool results AFTER the door. check_budget() calls the
+  free count_tokens endpoint with the exact system/messages/tools, raises BudgetExceeded.
+- Bugs: `await x().input_tokens` reads the attribute on the coroutine (await first);
+  llm.py <-> budget.py circular import → moved the client to app/client.py.
+- Budgets must nest: recent 4K < history 40K < gate 50K < 100K pricing cliff. history_budget
+  was 80K → my own guard would have blocked /chat before summarization kicked in.
+- /ask + /chat → 413. /chat pops the refused user turn, or the session stays stuck forever.
+  Decisive test: `recent len` stayed 1 over 4 refused calls; counts 210/210/202/206 wobble
+  = random doc_id tokenizing differently, not growth. Read trends, not one pair.
+- /agent: gate trips mid-loop → stop and return steps + pending (no 413, keep the work).
+  Refused loop costs $0 (gate is before create). Wrong predictions: steps counts tool
+  calls, not loops. One search_papers k=8 ≈ +6,900 tokens → ~7 searches hit 50K.
+- My pushback: summarizing earlier steps BEFORE overflow works (compaction) — costs a call,
+  can drop [title#chunk] tags, carries injections, must keep tool_use/tool_result pairs.
+  Logged for Week 11.
+- Output guard: find_invalid_citations — two-pass regex (bracket group, then title#chunk
+  pieces) so combined tags and titles with commas work; bare keys; deduped; 6/6 cases.
+- /ask: invalid tags → one re-ask with a FIXED message → still invalid → 502. Echoing the
+  tags would paste injected text into the user role; truncation isn't enough.
+- Insight: the tag check is necessary, not sufficient — misses unfaithful citations (Week 7
+  evals), poisoned sources, and claims with no tag at all.

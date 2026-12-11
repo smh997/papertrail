@@ -1,8 +1,9 @@
+from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, Field
 import arxiv
-from anthropic import AsyncAnthropic
 from app.config import settings
 import asyncio
+from app.outputguard import cite_key, fmt
 from app.utils import download_pdf
 from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 from app.retrieve import retrieve
@@ -12,6 +13,11 @@ from app.client import client
 from app.budget import BudgetExceeded, check_budget
 
 _arxiv_client = arxiv.Client()
+
+@dataclass
+class ToolResult:
+    text: str
+    citations: set[str]
 
 class SearchPapersArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -27,11 +33,11 @@ class IngestPaperArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     arxiv_id: str = Field(max_length=40, pattern=r"^[A-Za-z0-9./-]+$", description="The arXiv id of the paper to ingest.")
 
-def search_papers(query: str, k: int = 5):
+def search_papers(query: str, k: int = 5) -> ToolResult:
     hits = retrieve(query, k)
     if not hits:
-        return "No relevant chunks found in the knowledge base."
-    return "\n\n".join([f"[{r['meta']['title']}#{r['meta']['chunk']}] {r['text']}" for r in hits])
+        return ToolResult(text="No relevant chunks found in the knowledge base.", citations=set())
+    return ToolResult(text="\n\n".join([fmt(r) for r in hits]), citations={cite_key(r) for r in hits})
 
 def ingest_paper(arxiv_id: str) -> str:
     paper = next(_arxiv_client.results(arxiv.Search(id_list=[arxiv_id])), None)
@@ -45,7 +51,7 @@ def ingest_paper(arxiv_id: str) -> str:
     return f"Ingested {arxiv_id}: {len(chunks)} chunks stored."
 
 
-def search_arxiv(query: str, max_results: int = 5):
+def search_arxiv(query: str, max_results: int = 5) -> str:
     search = arxiv.Search(query=query, max_results=max_results)
     results = []
     for result in _arxiv_client.results(search):
@@ -66,7 +72,7 @@ TOOLS = [
     {"name": name, "description": desc, "input_schema": Args.model_json_schema()} for name, (Args, fn, desc, needs_approval) in REGISTRY.items()
 ]
 
-def run_tool(tool_name, input_data, user_id, pending):
+def run_tool(tool_name, input_data, user_id, pending, retrieved):
     if tool_name not in REGISTRY:
         raise ValueError("Requested tool does not exist!")
     Args, fn, _, needs_approval = REGISTRY[tool_name]
@@ -76,7 +82,11 @@ def run_tool(tool_name, input_data, user_id, pending):
         action_id = add_pending(user_id, tool_name, clean_args)
         pending.append({"id": action_id, "tool_name": tool_name, "args": clean_args})
         return f"Requested. Waiting for user approval (action {action_id}). Tell the user."
-    return fn(**clean_args)
+    out = fn(**clean_args)
+    if isinstance(out, ToolResult):
+        retrieved.update(out.citations)
+        return out.text
+    return out
 
 def run_approved(tool_name, args):
     _, fn, _, _ = REGISTRY[tool_name]
@@ -97,6 +107,7 @@ async def agent(question, user_id):
     ]
     steps = []
     pending = []
+    retrieved = set()
     for _ in range(10):
         try:
             await check_budget(system_prompt, messages, TOOLS)
@@ -121,7 +132,7 @@ async def agent(question, user_id):
                 # print(f"  [tool] {block.name}({block.input})")                                                                                                                                                                                                                                                                                            
                 steps.append({"tool": block.name, "input": block.input})     
                 try:                                                                   
-                    tool_output = run_tool(block.name, block.input, user_id, pending)
+                    tool_output = run_tool(block.name, block.input, user_id, pending, retrieved)
                     result.append({"type": "tool_result", "tool_use_id": block.id, "content": spotlight(tool_output, doc_id)})
                 except Exception as e:
                     print(block.name, e)
