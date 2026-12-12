@@ -13,7 +13,7 @@ from typing import Annotated
 from app.actions import pop_pending
 from app.spotlight import spotlight_rule, new_doc_id, spotlight
 from app.budget import BudgetExceeded
-from app.outputguard import CitationError
+from app.outputguard import CitationError, redact_pii
 
 app = FastAPI(title="PaperTrail")
 
@@ -66,7 +66,10 @@ async def chat_endpoint(req: ChatRequest, background_tasks: BackgroundTasks, use
     except BudgetExceeded as e:
         state["recent"].pop()  # Remove the last user message to avoid exceeding budget next time
         raise HTTPException(status_code=413, detail=str(e))
-
+    redacted_reply, found_pii = redact_pii(reply)
+    if found_pii:
+        print(f"Redacted PII: {found_pii}")
+    reply = redacted_reply
     state["recent"].append({"role": "assistant", "content": reply})
 
     background_tasks.add_task(store_facts, user_id=user_id, user_msg=req.message, reply=reply)

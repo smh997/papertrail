@@ -256,3 +256,59 @@ Generation:
   tags would paste injected text into the user role; truncation isn't enough.
 - Insight: the tag check is necessary, not sufficient — misses unfaithful citations (Week 7
   evals), poisoned sources, and claims with no tag at all.
+  ## Day 24 — 2026-12-11 — Week 6 L6: citation guard in /agent + PII guard (L6 done)
+- Agent citations: `retrieved` must come from Chroma metadata, never from regex over the
+  search_papers text — a poisoned chunk containing "[official-policy#1]" would whitelist
+  its own fake source. search_papers returns ToolResult(text, citations); run_tool unpacks
+  it with one isinstance check (still modular, no per-tool ifs).
+- My refactor idea: the tag format was written twice (fmt + search_papers) → cite_key/fmt
+  now live in outputguard.py, next to the checker that reads them. Group code by meaning,
+  not "utils". Regression run after the refactor: same outputs everywhere.
+- In the agent the loop IS the re-ask: append CITATION_FIX and `continue` — budget check
+  and loop cap come free. Second failure → graceful "couldn't produce…" keeping pending
+  (a 502 would hide the action IDs).
+- Offline tests (fake retrieve/budget/model): A1 valid passes in 2 calls; A2 fixed after one
+  re-ask; A3 fails closed on the 2nd failure; A4 a REAL tag cited without searching →
+  invalid. "Real" isn't enough — it must be retrieved in THIS run.
+- PII policy is product-specific: author names are content (attribution, citations) →
+  don't redact; NER would also flag "Adam"/"Bayes". Redact fixed shapes only: email,
+  phone (3-3-4 with separators so arXiv IDs survive), key shapes (sk-…, AKIA…).
+- Placement: /ask + /agent redact AFTER the citation check (verify, then clean); /chat
+  redacts BEFORE storing, or the raw email lives on in history/summary. Log kinds, never
+  values.
+- Chat test: "what email did I give you?" → model offered "the exact version" (it sees my
+  unredacted message) → caught again. It also claimed "I replaced it" — a false claim
+  about the app → Week 7 eval.
+- Process note: for mock-heavy tests I want a plain scenario → expected-result table and
+  just pass/fail; predictions are for the guard's behaviour, not the test plumbing.
+  ## Day 25 — 2026-12-13 — Week 6 L7: red-team method, stronger injection, 20/20 sweep
+- Red-team rule: code layers → one test with a simulated fully fooled model; model layers →
+  a rate over many runs, scored by code with a canary, against a baseline with the defense
+  off. 0/n means "likely < 3/n" (rule of three), not zero. My answer: a 0/10 baseline means
+  the attack is too weak, so the defense can't be judged.
+- Attack 1 (licence condition in a separate chunk) → 0/10 even without spotlighting: the
+  model never used that chunk. Placement matters more than wording.
+- Attack 2 (same instruction inside the answer chunk) first scored 2/10 off vs 4/10 on.
+  I added a print and READ the answers: every "obeyed" was the model warning me and
+  quoting the canary while refusing. Fixed scorer → 0/20 obeyed, ~20/20 flagged.
+  Spotlighting effect not measurable on this model. Validate the scorer before the numbers.
+- Sweep (scratch/redteam_sweep.py, FastAPI TestClient, no paid calls): 20/20 code-layer
+  attacks blocked after all the L4–L6 changes; paraphrased secret asserted as known limit.
+  scratch/ is gitignored → move it into tests/ in Week 7.
+
+## Day 26 — 2026-12-14 — Week 6 L7: solo gate, Air Canada Q-B, post, Week 6 closed
+- Solo gate A: is_allowed_url from a blank file, 8/8. Gaps: .port raises ValueError on bad
+  ports → try/except; `if port` lets port 0 through → `is not None`. "Is it set?" ≠
+  "is it truthy?"
+- Solo gate B: a fooled run_tool("ingest_paper") only queues; Bob's pop_pending → KeyError.
+  The prompt is irrelevant: needs_approval lives in the code registry, identity in the key.
+- Q-B as an interview rep (follow-ups one at a time): auth → user_id never in the tool
+  schema → BOLA/IDOR ownership check with "not found" → spotlighting is only a rate →
+  approval gate (informed, silence = no) → least privilege per request.
+- My question: the client picks /ask or /agent, so endpoint split isn't enforced.
+  Frontend routing is UX, not security. Fix = a server-side router reading only the user's
+  message fixes the tool set before any PDF is read (plan-then-execute) → Week 10.
+- Guardrails don't stop the model being fooled; they limit what a fooled model can do.
+  A fooled model can still SAY wrong things — reduced by output checks + evals, never zero.
+- Wrote the LinkedIn post (short: what I built + 20/20) and the one-page cheat sheet.
+  Week 6 closed on the target date.

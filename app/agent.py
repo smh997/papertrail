@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import arxiv
 from app.config import settings
 import asyncio
-from app.outputguard import cite_key, fmt, CITATION_FIX, find_invalid_citations
+from app.outputguard import cite_key, fmt, CITATION_FIX, find_invalid_citations, redact_pii
 from app.utils import download_pdf
 from app.ingest import extract_text, chunk_text, embed_documents, store_paper
 from app.retrieve import retrieve
@@ -133,8 +133,10 @@ async def agent(question, user_id):
                 messages.append({"role": "user", "content": CITATION_FIX})
                 reasked = True
                 continue
-            return {"answer": answer, "steps": steps, "pending_actions": pending}
-        
+            redacted_answer, found_pii = redact_pii(answer)
+            if found_pii:
+                print(f"Redacted PII: {found_pii}")
+            return {"answer": redacted_answer, "steps": steps, "pending_actions": pending}
         result = []
         for block in response.content:
             if block.type == "tool_use":
