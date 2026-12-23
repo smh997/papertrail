@@ -1,6 +1,6 @@
 # PaperTrail build log
 
-Daily log written while building PaperTrail. Bugs, fixes and measurements, unedited.
+Daily log written while building PaperTrail. Bugs, fixes and measurements, written as I built it, lightly tidied.
 
 ## Day 1 — 2026-10-15
 - Scaffolded PaperTrail (FastAPI + Pydantic settings + AsyncAnthropic).
@@ -12,7 +12,7 @@ Daily log written while building PaperTrail. Bugs, fixes and measurements, unedi
 - Rewrote chat() from memory — structure correct; fixed: anthropic (lowercase), AsyncAnthropic spelling, messages.create (plural).
 
 ## Day 3 — 2026-10-19
-Week 2 RAG working end-to-end (432 chunks across 3 SOTA papers)
+Weeks 2–3: RAG working end-to-end (432 chunks across 3 SOTA papers)
 Ingestion:
 - Hit Cohere trial limit: 100k tokens/MINUTE. Key insight: it's a *rate*, not a size cap — smaller batches don't help, you throttle over time. Fixed with retry+backoff.
 - upsert (not add) makes re-runs idempotent.
@@ -24,26 +24,26 @@ Generation:
 - Grounded + cited answers; refuses off-corpus (bread test passed) → real RAG, not a chatbot with search.
 - Gotcha: Anthropic response.content is a list of typed blocks (thinking/text) — must filter to text blocks, not content[0].
 
-## Day 4 — Week 3: first acting agent (tool-use loop)
+## Day 4 — 2026-11-02 — Week 4: first acting agent (tool-use loop)
 - Built the Anthropic tool-use loop by hand (tools=, stop_reason fork, tool_use_id, feed tool_result back, iteration cap).
 - First tool: search_arxiv (live arXiv API). Agent reformulated into 2 queries and filtered results on its own.
 - Lesson: the MODEL decides whether to call a tool — "what is RAG?" it answered from memory; "find recent papers" it searched. Agent vs workflow, live.
 
-## Day 5 — Week 3: agentic RAG (tool composition)
+## Day 5 — 2026-11-03 — Week 4: agentic RAG (tool composition)
 - Added ingest_paper tool (download arXiv PDF → reuse ingest.py pipeline). Refactored to import extract/chunk/embed/store — one source of truth.
 - Agent now COMPOSES tools autonomously: search_arxiv → pick best id → ingest_paper, unprompted.
 - Gotchas: installed arxiv lib has no download method (used urllib + pdf_url); Windows Python SSL CERTIFICATE_VERIFY_FAILED → fixed with certifi CA bundle, NOT by disabling verification.
 
-## Day 6 — Week 3 complete: full agentic-RAG loop
+## Day 6 — 2026-11-09 — Week 4: full agentic-RAG loop
 - Added search_papers tool (wraps retrieve.py) → agent can ANSWER from the KB, not just add to it.
 - Full loop proven on one prompt: search_arxiv → ingest_paper → search_papers → cited answer, model-chained.
 - Grounding held inside the agent: it flagged when chunks didn't fully support a claim instead of over-claiming.
 
-## Day 7 — Week 3 closed: agent shipped as a service
+## Day 7 — 2026-11-10 — Week 4 closed: agent shipped as a service
 - /agent endpoint; agent() returns {answer, steps}. Tool-trace surfaced in the response (observability), not just stdout.
 - Two live endpoints now: /ask (one-shot RAG) and /agent (multi-tool agentic RAG).
 
-## Day 8 — Short-term memory, done right
+## Day 8 — 2026-11-11 — Week 5: short-term memory, done right
 - Statelessness → memory is text the orchestrator re-injects.
 - Built fit_to_budget: sliding window by ESTIMATED TOKENS, not turn count
   (turn size varies 10→2000 tokens, so count is a bad proxy).
@@ -54,7 +54,7 @@ Generation:
 - Watched trimming live: history 2→4→6 while view stayed capped. view=1 =
   model gets only the current turn = the lossy problem summarization fixes.
 
-## Day 9 — Summarization (short-term memory, compress not drop)
+## Day 9 — 2026-11-12 — Week 5: summarization (compress, not drop)
 - Hybrid: summary of old turns + recent turns verbatim.
 - Anti-drift: never re-summarize the summary — raw turns through the model
   ONCE, then string-appended. Telephone game avoided.
@@ -65,7 +65,7 @@ Generation:
 - Saw token-budget (not turn-count) confirm itself: tiny filler turns didn't
   trigger the drain for a while.
 
-## Day 10 — Long-term memory = RAG over a per-user fact store
+## Day 10 — 2026-11-12 — Week 5: long-term memory = RAG over a per-user fact store
 - remember = extract(LLM) → embed(search_document) → upsert w/ user_id metadata.
 - recall  = embed query(search_query) → query w/ where={"user_id"} → top-k.
 - Reused Week-2 machinery wholesale; only new thing is the user_id scope.
